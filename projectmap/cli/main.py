@@ -13,14 +13,14 @@ from projectmap.scanners.analyze import analyze
 
 
 def _cmd_scan(args: argparse.Namespace) -> int:
-    model = analyze(args.path)
+    model = analyze(args.path, external_evidence=args.external_evidence, compute_sha256=args.sha256)
     print(to_json(model))
     return 0
 
 
 def _cmd_inspect(args: argparse.Namespace) -> int:
     """Inspección humana read-only: lenguajes y componentes."""
-    model = analyze(args.path)
+    model = analyze(args.path, external_evidence=args.external_evidence, compute_sha256=args.sha256)
     print("Project:", model.metadata.get("name", "?"))
     print()
     print("Languages:")
@@ -37,6 +37,62 @@ def _cmd_inspect(args: argparse.Namespace) -> int:
             print(f"  {r.source} -> {r.target}  ({r.type})")
     print()
     print(f"Total files: {len(model.files)}")
+    if args.external_evidence:
+        print(f"External evidence: {args.external_evidence}")
+    return 0
+
+
+def _cmd_census(args: argparse.Namespace) -> int:
+    """Offline language census (generic ambiguous-language study)."""
+    import json
+    from projectmap.exporters.census import census_to_markdown, run_census
+
+    census = run_census(
+        args.path,
+        external_evidence=args.external_evidence,
+        repo_metadata_path=args.repo_metadata,
+        compute_sha256=not args.no_sha256,
+    )
+    out = Path(args.out) if args.out else None
+    fmt = args.format
+    if fmt in ("json", "both"):
+        js = json.dumps(census, indent=2, sort_keys=True, ensure_ascii=False)
+        if out:
+            # if out is dir or ends with .json
+            if out.suffix == ".json":
+                out.write_text(js, encoding="utf-8")
+                print(f"census JSON -> {out}")
+            else:
+                out.mkdir(parents=True, exist_ok=True)
+                p = out / "census.json"
+                p.write_text(js, encoding="utf-8")
+                print(f"census JSON -> {p}")
+        else:
+            print(js)
+    if fmt in ("markdown", "md", "both"):
+        md = census_to_markdown(census, title=f"Census: {Path(args.path).name}")
+        if out:
+            if out.suffix in (".md", ".markdown"):
+                out.write_text(md, encoding="utf-8")
+                print(f"census Markdown -> {out}")
+            else:
+                # both case: out is dir, already wrote json
+                base = out if out.is_dir() else out.parent
+                # if we already used out as file for json, handle
+                if out.suffix == ".json":
+                    p = out.with_suffix(".md")
+                    p.write_text(md, encoding="utf-8")
+                    print(f"census Markdown -> {p}")
+                else:
+                    base.mkdir(parents=True, exist_ok=True)
+                    p = base / "census.md"
+                    p.write_text(md, encoding="utf-8")
+                    print(f"census Markdown -> {p}")
+        else:
+            # if json already printed, separate
+            if fmt == "both":
+                print("\n--- MARKDOWN ---\n")
+            print(md)
     return 0
 
 
@@ -65,7 +121,7 @@ def _cmd_init(args: argparse.Namespace) -> int:
 
 def _cmd_export(args: argparse.Namespace) -> int:
     """Genera artefactos locales. No hace push. Neutral por defecto."""
-    model = analyze(args.path)
+    model = analyze(args.path, external_evidence=args.external_evidence, compute_sha256=args.sha256)
     out_dir = Path(args.out or "projectmap-output")
     out_dir.mkdir(parents=True, exist_ok=True)
     if args.format == "json" or args.format == "all":
@@ -77,6 +133,12 @@ def _cmd_export(args: argparse.Namespace) -> int:
         from projectmap.adapters.github import emit_github_artifacts
         gh_dir = out_dir / "github"
         emit_github_artifacts(gh_dir, model, branding=args.branding)
+    elif args.target == "census":
+        from projectmap.exporters.census import census_to_markdown, generate_census
+        census = generate_census(model)
+        (out_dir / "census.json").write_text(
+            __import__("json").dumps(census, indent=2, sort_keys=True, ensure_ascii=False), encoding="utf-8")
+        (out_dir / "census.md").write_text(census_to_markdown(census), encoding="utf-8")
     print(f"exported -> {out_dir}")
     return 0
 
@@ -116,10 +178,14 @@ def main(argv: list[str] | None = None) -> int:
 
     sp = sub.add_parser("scan", help="read-only scan -> JSON to stdout")
     sp.add_argument("path")
+    sp.add_argument("--external-evidence", default=None, help="path to external language evidence JSON (offline, generic)")
+    sp.add_argument("--sha256", action="store_true", help="compute sha256 per file")
     sp.set_defaults(func=_cmd_scan)
 
     sp = sub.add_parser("inspect", help="read-only human inspection")
     sp.add_argument("path")
+    sp.add_argument("--external-evidence", default=None, help="path to external language evidence JSON")
+    sp.add_argument("--sha256", action="store_true", help="compute sha256 per file")
     sp.set_defaults(func=_cmd_inspect)
 
     sp = sub.add_parser("init", help="create .projectmap/project.yaml (no overwrite)")
@@ -131,7 +197,9 @@ def main(argv: list[str] | None = None) -> int:
     sp.add_argument("path")
     sp.add_argument("--format", choices=["json", "markdown", "md", "all"], default="markdown")
     sp.add_argument("--out", default="projectmap-output")
-    sp.add_argument("--target", choices=["github"], default=None)
+    sp.add_argument("--target", choices=["github", "census"], default=None)
+    sp.add_argument("--external-evidence", default=None, help="path to external language evidence JSON")
+    sp.add_argument("--sha256", action="store_true", help="compute sha256 per file")
     sp.add_argument("--branding", action="store_true", help="show ProjectMap attribution (default off)")
     sp.set_defaults(func=_cmd_export)
 
@@ -144,6 +212,15 @@ def main(argv: list[str] | None = None) -> int:
     sp = sub.add_parser("validate", help="verify reproducibility")
     sp.add_argument("path")
     sp.set_defaults(func=_cmd_validate)
+
+    sp = sub.add_parser("census", help="offline language census (generic ambiguous-language study)")
+    sp.add_argument("path", help="root of corpus already downloaded")
+    sp.add_argument("--external-evidence", default=None, help="path to external language evidence JSON")
+    sp.add_argument("--repo-metadata", default=None, help="path to JSON mapping path-> {owner,repo}")
+    sp.add_argument("--out", default=None, help="output file or dir (default stdout)")
+    sp.add_argument("--format", choices=["json", "markdown", "md", "both"], default="json")
+    sp.add_argument("--no-sha256", action="store_true", help="skip sha256 computation")
+    sp.set_defaults(func=_cmd_census)
 
     args = p.parse_args(argv)
     return args.func(args)
