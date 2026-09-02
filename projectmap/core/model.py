@@ -18,15 +18,23 @@ class FileEntry:
     role: str | None
     component_id: str | None
     evidence: tuple[Evidence, ...] = ()
+    sha256: str | None = None
+    # candidate languages for ambiguous extensions (e.g. .mal -> [malbolge] INFERRED)
+    candidates: tuple[str, ...] = ()
 
     def to_dict(self) -> dict:
-        return {
+        d: dict = {
             "path": self.path,
             "language": self.language,
             "role": self.role,
             "component_id": self.component_id,
             "evidence": [e.to_dict() for e in self.evidence],
         }
+        if self.sha256 is not None:
+            d["sha256"] = self.sha256
+        if self.candidates:
+            d["candidates"] = list(self.candidates)
+        return d
 
 
 @dataclass
