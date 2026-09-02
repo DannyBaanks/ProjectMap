@@ -13,6 +13,7 @@ from projectmap.core.evidence import Confidence, Evidence
 from projectmap.scanners.fs_scan import ScannedPath
 
 # Tabla extensiva (no exhaustiva). El usuario puede añadir lenguajes via manifest.
+# Extensiones NO ambiguas: alta certeza por extension -> VERIFIED.
 _EXT_TO_LANG = {
     ".py": "python",
     ".pyi": "python",
@@ -78,7 +79,7 @@ _EXT_TO_LANG = {
     ".txt": "text",
     ".jaja": "jajaja",       # lenguaje esotérico del ecosistema MEOW (detectado genéricamente)
     ".bf": "brainfuck",
-    ".mal": "malbolge",
+    ".malbolge": "malbolge",
     ".jq": "jq",
     ".tcl": "tcl",
     ".coffee": "coffeescript",
@@ -98,9 +99,22 @@ _EXT_TO_LANG = {
     ".iesy": "iesy",
 }
 
+# Extensiones ambiguas: baja certeza por extension sola -> INFERRED (candidate).
+# FILE_EXTENSION_IS_MAL = TRUE does NOT imply LANGUAGE_IS_MALBOLGE = TRUE.
+# .mal is heavily contaminated by unrelated formats/languages.
+_AMBIGUOUS_EXT_TO_LANG = {
+    ".mal": "malbolge",
+}
+
 
 def detect_language(path: ScannedPath, declared: dict[str, str] | None = None) -> tuple[str | None, Evidence]:
-    """Devuelve (language, evidence). Ningún claim se inventa como verificado."""
+    """Devuelve (language, evidence). Ningún claim se inventa como verificado.
+
+    - Unambiguous extension -> VERIFIED
+    - Ambiguous extension (e.g. .mal) -> INFERRED candidate, NOT VERIFIED
+    - Unknown -> UNKNOWN
+    Manifest DECLARED siempre tiene prioridad.
+    """
     declared = declared or {}
     rel = path.path
     if rel in declared:
@@ -110,8 +124,35 @@ def detect_language(path: ScannedPath, declared: dict[str, str] | None = None) -
     if lang is not None:
         return lang, Evidence(claim=f"extension {path.suffix} -> {lang}",
                               source="extension", confidence=Confidence.VERIFIED)
+    amb = _AMBIGUOUS_EXT_TO_LANG.get(path.suffix)
+    if amb is not None:
+        return amb, Evidence(
+            claim=f"ambiguous extension {path.suffix} -> {amb} (candidate, not verified)",
+            source="extension:ambiguous", confidence=Confidence.INFERRED)
     return None, Evidence(claim="lenguaje no reconocido", source="extension", confidence=Confidence.UNKNOWN)
 
 
 def ext_known(suffix: str) -> bool:
+    """True if suffix is a known unambiguous extension (VERIFIED)."""
     return suffix in _EXT_TO_LANG
+
+
+def is_ambiguous_extension(suffix: str) -> bool:
+    return suffix in _AMBIGUOUS_EXT_TO_LANG
+
+
+def candidate_languages(suffix: str) -> list[str]:
+    """Candidate language(s) for a suffix. Ambiguous extensions return candidates with INFERRED semantics."""
+    if suffix in _EXT_TO_LANG:
+        return [_EXT_TO_LANG[suffix]]
+    if suffix in _AMBIGUOUS_EXT_TO_LANG:
+        return [_AMBIGUOUS_EXT_TO_LANG[suffix]]
+    return []
+
+
+def extension_confidence(suffix: str) -> Confidence:
+    if suffix in _EXT_TO_LANG:
+        return Confidence.VERIFIED
+    if suffix in _AMBIGUOUS_EXT_TO_LANG:
+        return Confidence.INFERRED
+    return Confidence.UNKNOWN

@@ -14,6 +14,7 @@ class Confidence(str, Enum):
     DECLARED = "declared"
     UNKNOWN = "unknown"
     CONFLICTING = "conflicting"
+    DEMONSTRATED = "demonstrated"
 
 
 @dataclass(frozen=True)
