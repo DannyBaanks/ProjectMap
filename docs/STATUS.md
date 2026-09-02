@@ -1,21 +1,27 @@
 # ProjectMap — Estado
 
-> Evidence before narrative. Generado 2026-08-15 (M1.1 + M2 + M3).
+> Evidence before narrative. Generado 2026-09-02 (M1.1 + M2 + M3 + M4 ambiguous + external evidence + census).
 
 ## Architecture
-- `projectmap/core/` — ProjectModel, Evidence, Manifest. **NO importa GitHub ni MEOW** (verificado por `tests/test_core_neutral.py`).
-- `projectmap/scanners/` — `fs_scan` (read-only) + `analyze` (orquestador).
-- `projectmap/detectors/` — language (extensión + manifest), role (path/basename heuristics), component (dir).
+- `projectmap/core/` — ProjectModel, Evidence, Manifest, **external_evidence** (generic seam, no toolchain hardcoded). **NO importa GitHub ni MEOW** (verificado por `tests/test_core_neutral.py`).
+- `projectmap/scanners/` — `fs_scan` (read-only) + `analyze` (extension→candidate DECLARED→external validator→final assessment, hash-verified, reproducible).
+- `projectmap/detectors/` — language (extensión VERIFIED vs AMBIGUOUS `.mal` INFERRED + `.malbolge` VERIFIED + manifest DECLARED), role, component.
 - `projectmap/graph/` — **import extractor** (Python via AST; JS/Go/Rust/Ruby/Java via regex INFERRED) + **relation builder** (imports → components, INFERRED/VERIFIED).
-- `projectmap/exporters/` — JSON + Markdown. Neutral por defecto; `--branding` opt-in.
-- `projectmap/adapters/github.py` — **GitHub adapter (M3)**: ARCHITECTURE.md + `.gitattributes` (overrides SOLO con evidencia DECLARED) + language-bar.json (reporte propio de ProjectMap) + github-linguist-report.json. Local, sin push, neutral.
-- `projectmap/cli/` — scan/init/inspect/export/**apply**/validate. `scan` y `inspect` son read-only; `apply` escribe SOLO si se pide (con `--dry-run`).
+- `projectmap/exporters/` — JSON + Markdown + **census** (offline ambiguous-language study, JSON+MD). Neutral por defecto; `--branding` opt-in.
+- `projectmap/adapters/github.py` — **GitHub adapter (M3)**: ARCHITECTURE.md + `.gitattributes` (overrides SOLO con evidencia DECLARED) + language-bar.json (reporte propio) + github-linguist-report.json. Local, sin push, neutral.
+- `projectmap/cli/` — scan/inspect/export/apply/validate/**census**. `scan` y `inspect` son read-only; `census` offline; `apply` escribe SOLO si se pide (con `--dry-run`).
 
 ## Detection
-- **Languages**: por extensión (70+ ext) + manifest DECLARED. VERIFIED.
+- **Languages**: por extensión (70+ ext: no-ambiguas VERIFIED, ambiguas `.mal` INFERRED candidate + `.malbolge` VERIFIED) + manifest DECLARED + external validator DEMONSTRATED (hash-verified, generic, no ejecuta comandos). Nunca promoción silenciosa de ambigua a VERIFIED.
 - **Roles**: test/tooling/docs/cli/adapter/orchestration por path. INFERRED (excepto manifest).
 - **Components**: por directorio top-level. INFERRED.
 - **Relations**: DECLARED via manifest + **INFERRED por imports** (grafo automático). Un `import` no prueba arquitectura; es INFERRED salvo AST confirmado (VERIFIED en Python).
+- **Honesty invariants**:
+  - `MAL_EXTENSION_UNAMBIGUOUS = FALSE`
+  - `MAL_EXTENSION_ALONE_PROVES_MALBOLGE = FALSE`
+  - `MALBOLGE_PROJECTMAP_SUPPORT = TRUE`
+  - `MALBOLGE_LINGUIST_SUPPORT = FALSE`
+  - `PROJECTMAP_RECOGNIZES_LANGUAGE != GITHUB_LINGUIST_RECOGNIZES_LANGUAGE`
 
 ## Evidence
 | Fixtura       | Lenguajes | Relations inferidas        | Estado    |
@@ -42,9 +48,17 @@
 - **`github-linguist-report.json`**: qué vería GitHub + qué NO consume + `planned_overrides` con evidencia por archivo.
 - **`projectmap apply --target github`** escribe en la raíz del repo (con `--dry-run`); nunca commitea ni hace push. **VERIFIED** por `tests/test_github_linguist.py` (11 tests).
 
+## M4 (ambiguous Malbolge + external evidence seam + offline census)
+- **`.mal` ambiguous**: `projectmap/detectors/language.py` movió `.mal` de `_EXT_TO_LANG` a `_AMBIGUOUS_EXT_TO_LANG`; `detect_language` ahora devuelve `INFERRED` `extension:ambiguous` (candidate, not verified). **VERIFIED** por `tests/test_malbolge_ambiguity.py` (A).
+- **`.malbolge` support**: añadido a `_EXT_TO_LANG` como `VERIFIED` candidate (señal fuerte) pero distinto de prueba semántica. Reconocido consistentemente (F) y reportado como `unsupported_by_linguist` (G) — `github` adapter no emite overrides para malbolge.
+- **External validator seam (generic)**: `projectmap/core/external_evidence.py` (schema `projectmap.external-language-evidence/1`, records con `path/language/verdict/source/tool/sha256/details`). Validación atribuible, hash-verificable, stale→`UNKNOWN` + visible, conflicto→`CONFLICTING` visible, malformado→seguro, sin ejecución. Upgrade a `DEMONSTRATED`/`VERIFIED` solo si hash coincide y no hay conflicto. Core no conoce Bolgang (verificado `test_core_neutral`). **VERIFIED** por tests C/D/E.
+- **Offline census**: `projectmap/exporters/census.py` + `projectmap census` CLI + `export --target census`. Genera JSON+Markdown con `total/candidate/verified/inconclusive/rejected`, `by_extension`, `by_language_assessment`, `unique_repositories/owners` (solo con metadata explícita), y per-file con `path/extension/candidates/language/confidence/sha256/evidence_sources/reason`. Es evidence collection, NOT Linguist eligibility proof. **VERIFIED** por census tests.
+- **Fixtures**: `fixtures/ambiguous/` (known-python.py, representative.malbolge, ambiguous.mal, unrelated-format.mal, unknown.xyz) + `fixtures/linguist/representative.malbolge`. Ningún fixture reclama "valid Malbolge" sin evidence.
+- **Docs**: README + PRINCIPLES + ARCHITECTURE actualizados con invariantes `MAL_*`.
+
 ## Tests
 ```
-python -m pytest -q   # 44 passed
+python -m pytest -q   # 66 passed (44 previos + 22 M4)
 ruff check .          # All checks passed
 ```
 

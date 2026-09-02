@@ -25,13 +25,44 @@ REPO DEL USUARIO
 ## Capas
 ```
 core/        project model, contracts, evidence — NO conoce GitHub ni MEOW
+             + external_evidence seam (genérico, valida hash, no ejecuta)
 scanners/    recorre el repo (read-only) y recolecta signals
+             analyze: extension -> candidate(s) -> manifest DECLARED -> external validator -> assessment final
 detectors/   language / role / component detection (heurísticas + manifest)
+             language: tabla VERIFIED vs AMBIGUOUS (.mal INFERRED, .malbolge VERIFIED)
 graph/       relations entre componentes
-exporters/   json / markdown / github artefacts
-cli/         comandos scan/init/inspect/export/validate
-adapters/    github (futuro), local — el core no los importa
+exporters/   json / markdown / github artefacts / census (offline)
+cli/         comandos scan/inspect/export/apply/validate/census
+adapters/    github (local), census — el core no los importa
 ```
+
+## Lenguaje ambiguo (generic seam)
+
+```
+ExtensionDetector
+      ↓
+candidate languages (INFERRED si ambigua)
+
+optional ContentDetector / EvidenceProvider
+      ↓
+evidence records
+
+optional ExternalValidatorEvidence (offline JSON, hash-verified)
+      ↓
+evidence records (stale → UNKNOWN, conflicting → CONFLICTING, valid → DEMONSTRATED/VERIFIED)
+
+Resolver
+      ↓
+final language assessment + confidence + provenance
+```
+
+- El core NO hardcodea Bolgang ni ninguna toolchain: `external_evidence` es JSON genérico.
+- `.mal` nunca se promueve a VERIFIED solo por extensión; `.malbolge` es señal fuerte VERIFIED pero
+  distinta de prueba semántica (`DEMONSTRATED` requiere validator hash-verified).
+- Census offline (`projectmap census`) consume corpus ya descargado + evidencia externa opcional;
+  genera `total_files_scanned / candidate_files / verified_files / inconclusive / rejected`
+  con `by_extension`, `by_language_assessment`, `sha256` por archivo. Es evidence collection,
+  NOT proof of Linguist eligibility.
 
 ## Dependencia
 La dependencia SIEMPRE apunta hacia afuera:

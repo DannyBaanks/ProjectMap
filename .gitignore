@@ -17,3 +17,7 @@ Thumbs.db
 
 # Salidas regenerables de export (no commits de basura)
 projectmap-output/
+
+# Build artifacts
+build/
+dist/
