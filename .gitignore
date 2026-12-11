@@ -21,3 +21,4 @@ projectmap-output/
 # Build artifacts
 build/
 dist/
+/.isymcp-duet
